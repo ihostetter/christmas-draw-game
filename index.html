@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Draw Game">
+<title>Christmas Draw Game</title>
+<style>
+:root{--green:#1d6b3a;--red:#c8102e;--ink:#1a1a1a;--bg:#eef3ee}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{display:flex;flex-direction:column;padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));gap:8px}
+#head{display:grid;grid-template-columns:minmax(0,1fr) 120px auto 120px;gap:8px 10px;align-items:stretch}
+#right{grid-column:3 / 5;display:flex;gap:8px;align-items:center;justify-content:flex-end}
+#song{background:#fff;border:3px solid var(--green);border-radius:14px;padding:8px 16px;display:flex;flex-direction:column;justify-content:center;min-height:78px}
+#songLabel{font-size:13px;color:#667}
+#songText{font-size:clamp(22px,3.4vw,38px);font-weight:800;line-height:1.1}
+#timer{width:120px;border-radius:14px;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:900;font-variant-numeric:tabular-nums}
+#timer.low{background:#d98b00}#timer.up{background:var(--red)}
+button.blue{background:#1f5fbf;color:#fff}
+button.big{font-size:20px;padding:0 8px;line-height:1.15}
+#pause{min-height:40px;align-self:center}
+@media (max-width:1120px){
+#head{grid-template-columns:minmax(0,1fr) 108px auto 108px}
+#player{font-size:18px;padding:0 10px}
+#swatches .sw{width:31px;height:31px}
+#tools .sz{width:38px}
+#tools>button:not(.sz),#right button{padding:0 10px;font-size:15px}
+}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:0 16px;min-height:44px;background:#dfe6df;color:var(--ink);-webkit-tap-highlight-color:transparent}
+button:active{transform:scale(.96)}
+button.go{background:var(--green);color:#fff;font-size:20px;flex:1}
+#tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#swatches{display:flex;gap:6px}
+.sw{width:38px;height:38px;border-radius:50%;padding:0;min-height:0;border:3px solid #fff;box-shadow:0 0 0 1px #bbb}
+.sw.on{box-shadow:0 0 0 3px var(--ink)}
+.sz{width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+.sz i{display:block;border-radius:50%;background:var(--ink)}
+.sz.on,#eraser.on{background:var(--ink);color:#fff}.sz.on i{background:#fff}
+.sp{flex:1}
+#wrap{flex:1;min-height:0;position:relative;background:#fff;border-radius:14px;border:2px solid #cdd6cd;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#conn{font-size:12px;color:#888}
+#toast{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);background:var(--green);color:#fff;font-size:26px;font-weight:800;padding:18px 30px;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.25);pointer-events:none}
+#toast[hidden]{display:none}
+#menu{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:20px}
+#menu[hidden]{display:none}
+#panel{background:#fff;border-radius:16px;padding:20px;width:min(640px,100%);max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:10px}
+#panel h2{margin:0}
+#panel textarea{width:100%;height:42vh;font-size:16px;padding:10px;border:1px solid #bbb;border-radius:10px;-webkit-user-select:text;user-select:text}
+#panel input{font-size:16px;padding:8px;width:100px;border:1px solid #bbb;border-radius:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:#667;font-size:14px}
+</style>
+</head>
+<body>
+<div id="head">
+  <div id="song"><div id="songLabel">Your song (only you can see this)</div><div id="songText">Tap Start to begin</div></div>
+  <button id="next" class="blue big">Start</button>
+  <button id="player" class="go">Next Player</button>
+  <div id="timer">60</div>
+  <div id="tools">
+    <span id="swatches"></span>
+    <button class="sz" data-w="0.004"><i style="width:6px;height:6px"></i></button>
+    <button class="sz on" data-w="0.008"><i style="width:12px;height:12px"></i></button>
+    <button class="sz" data-w="0.016"><i style="width:20px;height:20px"></i></button>
+    <button id="eraser">Eraser</button>
+    <button id="undo">Undo</button>
+    <button id="clear">Clear</button>
+  </div>
+  <button id="pause">Pause</button>
+  <div id="right"><span id="conn"></span><button id="menuBtn">Songs &amp; Settings</button></div>
+</div>
+<div id="wrap"><canvas id="cv"></canvas><div id="toast" hidden></div></div>
+
+<div id="menu" hidden>
+  <div id="panel">
+    <h2>Songs &amp; Settings</h2>
+    <div class="muted">One song per line. Saved on this iPad.</div>
+    <textarea id="list"></textarea>
+    <div class="row"><label for="secs">Seconds per turn</label><input id="secs" type="number" min="5" max="600" step="5"></div>
+    <div class="muted" id="count"></div>
+    <div class="muted">TV address: <b id="tvUrl">…</b></div>
+    <div class="row"><button id="save" class="go" style="flex:0">Save</button><button id="restart">Reshuffle all songs</button><button id="close">Cancel</button></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+<script>
+{
+const COLORS = ["#1a1a1a","#c8102e","#1d6b3a","#1f5fbf","#e07b00","#7a3fb0","#8b5a2b"];
+const BG = "#ffffff";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), wrap = $("wrap");
+
+let songs = [], remaining = [], secs = 60, left = 60, running = false, tick = null;
+let color = COLORS[0], width = 0.008, erasing = false;
+let strokes = [], cur = null, penSeen = false, nextId = 1;
+let outbox = [], sending = false;
+
+try { songs = JSON.parse(localStorage.getItem("cdg_songs") || "[]"); } catch (e) {}
+try { secs = parseInt(localStorage.getItem("cdg_secs"), 10) || 60; } catch (e) {}
+left = secs;
+
+let room = "";
+try { room = localStorage.getItem("cdg_room") || ""; } catch (e) {}
+if (!/^[a-z]{6}$/.test(room)) {
+  const L = "abcdefghjkmnpqrstuvwxyz";
+  room = Array.from({length: 6}, () => L[Math.floor(Math.random() * L.length)]).join("");
+  try { localStorage.setItem("cdg_room", room); } catch (e) {}
+}
+const TOPIC = "xmasdrawgame/" + room;
+const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {reconnectPeriod: 2000, connectTimeout: 8000, clean: true});
+let online = false;
+function fullState() {
+  const a = aspect();
+  return [{t: "clear", a}].concat(strokes.map(s => ({t: "s", id: s.id, c: s.c, w: s.w, a, pts: s.pts})), [{t: "timer", remaining: left, running, up: left === 0}]);
+}
+client.on("connect", () => {
+  online = true; $("conn").textContent = "Online";
+  client.subscribe(TOPIC + "/hello");
+  outbox = [];
+  client.publish(TOPIC + "/d", JSON.stringify(fullState()));
+});
+client.on("close", () => { online = false; $("conn").textContent = "Connecting…"; });
+client.on("message", () => {
+  $("conn").textContent = "TV connected";
+  client.publish(TOPIC + "/d", JSON.stringify(fullState()));
+});
+function send(e) { outbox.push(e); }
+setInterval(() => {
+  if (!online) { if (outbox.length > 2000) outbox = []; return; }
+  if (!outbox.length) return;
+  const batch = outbox; outbox = [];
+  client.publish(TOPIC + "/d", JSON.stringify(batch));
+}, 40);
+
+function resize() {
+  const r = wrap.getBoundingClientRect(), d = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
+  redraw();
+  if (!sized) { sized = true; send({t: "clear", a: aspect()}); strokes.forEach(s => send({t: "s", id: s.id, c: s.c, w: s.w, a: aspect(), pts: s.pts})); }
+  else send({t: "a", a: aspect()});
+}
+let sized = false;
+function aspect() { return cv.width / cv.height; }
+function drawStroke(s) {
+  const W = cv.width, H = cv.height;
+  ctx.strokeStyle = s.c; ctx.fillStyle = s.c; ctx.lineWidth = s.w * W;
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const p = s.pts;
+  if (p.length === 2) { ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, s.w * W / 2, 0, 7); ctx.fill(); return; }
+  ctx.beginPath(); ctx.moveTo(p[0] * W, p[1] * H);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] * W, p[i + 1] * H);
+  ctx.stroke();
+}
+function redraw() {
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, cv.width, cv.height);
+  strokes.forEach(drawStroke);
+}
+function pos(e) {
+  const r = cv.getBoundingClientRect();
+  return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+}
+cv.addEventListener("pointerdown", e => {
+  if (e.pointerType === "pen") penSeen = true;
+  if (penSeen && e.pointerType === "touch") return;
+  if (cur) return;
+  cv.setPointerCapture(e.pointerId);
+  const [x, y] = pos(e);
+  cur = {id: nextId++, pid: e.pointerId, c: erasing ? BG : color, w: erasing ? width * 3 : width, pts: [x, y]};
+  strokes.push(cur);
+  drawStroke(cur);
+  send({t: "s", id: cur.id, c: cur.c, w: cur.w, a: aspect(), pts: [x, y]});
+});
+cv.addEventListener("pointermove", e => {
+  if (!cur || e.pointerId !== cur.pid) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  const add = [];
+  for (const ev of evs) { const [x, y] = pos(ev); cur.pts.push(x, y); add.push(x, y); }
+  drawStroke({c: cur.c, w: cur.w, pts: cur.pts.slice(-add.length - 2)});
+  send({t: "p", id: cur.id, pts: add});
+});
+let syncT = null;
+function syncSoon() {
+  clearTimeout(syncT);
+  syncT = setTimeout(() => {
+    if (cur || !online) return;
+    outbox = [];
+    client.publish(TOPIC + "/d", JSON.stringify(fullState()), {qos: 1});
+  }, 500);
+}
+function end(e) { if (cur && e.pointerId === cur.pid) { cur = null; syncSoon(); } }
+cv.addEventListener("pointerup", end);
+cv.addEventListener("pointercancel", end);
+
+function clearAll() { strokes = []; cur = null; redraw(); send({t: "clear", a: aspect()}); syncSoon(); }
+function undo() { if (!strokes.length) return; strokes.pop(); redraw(); send({t: "u"}); syncSoon(); }
+
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function reshuffle() { remaining = shuffle(songs.slice()); }
+
+let audio = null;
+function beep(f, ms, v) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === "suspended") audio.resume();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f; g.gain.value = v; o.connect(g); g.connect(audio.destination);
+    o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch (e) {}
+}
+
+function showTimer() {
+  const t = $("timer");
+  t.textContent = left;
+  t.className = left === 0 ? "up" : left <= 10 ? "low" : "";
+  $("pause").textContent = running ? "Pause" : (left > 0 && left < secs ? "Resume" : "Pause");
+  send({t: "timer", remaining: left, running, up: left === 0});
+}
+function startTimer() {
+  clearInterval(tick); running = true;
+  tick = setInterval(() => {
+    left = Math.max(0, left - 1);
+    if (left === 0) { running = false; clearInterval(tick); beep(880, 700, 0.5); }
+    else if (left <= 10) beep(520, 60, 0.15);
+    showTimer();
+  }, 1000);
+  showTimer();
+}
+function stopTimer() { clearInterval(tick); running = false; showTimer(); }
+
+let waiting = true;
+function setWaiting(w) { waiting = w; $("next").textContent = w ? "Start" : "Next Song"; }
+function nextSong() {
+  if (!songs.length) { $("songText").textContent = "Add songs in Songs & Settings"; openMenu(); return; }
+  if (!remaining.length) reshuffle();
+  $("songText").textContent = remaining.pop();
+  clearAll();
+  if (waiting) { left = secs; setWaiting(false); startTimer(); }
+  else if (!running && left > 0) startTimer();
+}
+function nextPlayer() {
+  stopTimer();
+  left = secs; showTimer();
+  clearAll();
+  $("songText").textContent = "New player: tap Start when ready";
+  setWaiting(true);
+}
+
+function openMenu() {
+  $("list").value = songs.join("\n"); $("secs").value = secs;
+  $("count").textContent = songs.length + " songs saved, " + remaining.length + " not used yet this game";
+  $("menu").hidden = false;
+}
+function saveMenu() {
+  songs = $("list").value.split("\n").map(s => s.trim()).filter(Boolean);
+  secs = Math.max(5, parseInt($("secs").value, 10) || 60);
+  try { localStorage.setItem("cdg_songs", JSON.stringify(songs)); localStorage.setItem("cdg_secs", String(secs)); } catch (e) {}
+  reshuffle();
+  if (!running) { left = secs; showTimer(); }
+  $("menu").hidden = true;
+}
+
+$("swatches").innerHTML = COLORS.map((c, i) => `<button class="sw${i ? "" : " on"}" data-c="${c}" style="background:${c}"></button>`).join(" ");
+document.querySelectorAll(".sw").forEach(b => b.onclick = () => {
+  color = b.dataset.c; erasing = false; $("eraser").classList.remove("on");
+  document.querySelectorAll(".sw").forEach(x => x.classList.toggle("on", x === b));
+});
+document.querySelectorAll(".sz").forEach(b => b.onclick = () => {
+  width = parseFloat(b.dataset.w);
+  document.querySelectorAll(".sz").forEach(x => x.classList.toggle("on", x === b));
+});
+$("eraser").onclick = () => { erasing = !erasing; $("eraser").classList.toggle("on", erasing); };
+$("undo").onclick = undo;
+$("clear").onclick = clearAll;
+$("player").onclick = nextPlayer;
+$("next").onclick = () => { beep(440, 1, 0.0001); nextSong(); };
+$("pause").onclick = () => { if (running) stopTimer(); else if (left > 0) startTimer(); };
+$("menuBtn").onclick = openMenu;
+$("save").onclick = saveMenu;
+$("close").onclick = () => { $("menu").hidden = true; };
+let toastT = null;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2200); }
+$("restart").onclick = () => { reshuffle(); $("menu").hidden = true; toast("All " + songs.length + " songs reshuffled"); };
+document.addEventListener("touchmove", e => { if (!e.target.closest("textarea,#panel,button")) e.preventDefault(); }, {passive: false});
+let penTapAt = 0, penDownBtn = null;
+document.addEventListener("pointerdown", e => { penDownBtn = e.pointerType === "pen" ? e.target.closest("button") : null; }, true);
+document.addEventListener("pointerup", e => {
+  if (e.pointerType !== "pen" || !penDownBtn) return;
+  const b = e.target.closest("button") || penDownBtn;
+  penDownBtn = null;
+  penTapAt = Date.now();
+  b.click();
+}, true);
+document.addEventListener("click", e => {
+  if (e.isTrusted && Date.now() - penTapAt < 700) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+$("tvUrl").textContent = new URL("tv.html#" + room, location.href).href;
+
+if (!songs.length) fetch("songs.txt", {cache: "no-store"}).then(r => r.text()).then(txt => {
+  const list = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  if (list.length && !songs.length) { songs = list; try { localStorage.setItem("cdg_songs", JSON.stringify(songs)); } catch (e) {} reshuffle(); }
+}).catch(() => {});
+new ResizeObserver(resize).observe(wrap);
+reshuffle();
+showTimer();
+}
+</script>
+</body>
+</html>

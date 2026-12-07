@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guess the Song</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#123d24;color:#fff;font-family:"Segoe UI",Helvetica,Arial,sans-serif}
+body{display:flex;flex-direction:column;padding:2vh 2vw;gap:1.5vh}
+#top{display:flex;align-items:center;gap:2vw}
+h1{flex:1;margin:0;font-size:5vh;font-weight:800}
+#status{font-size:2.6vh;opacity:.75;margin-right:1vw}
+#timer{min-width:16vh;padding:0 2vh;height:10vh;border-radius:2vh;background:#1d6b3a;border:.4vh solid rgba(255,255,255,.5);display:flex;align-items:center;justify-content:center;font-size:7vh;font-weight:900}
+#timer.low{background:#d98b00}#timer.up{background:#c8102e}
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;background:#fff;border-radius:1.5vh}
+#fs{position:fixed;left:50%;bottom:4vh;transform:translateX(-50%);font:inherit;font-size:3.4vh;font-weight:800;padding:1.6vh 4vh;border-radius:1.6vh;border:.5vh solid #fff;background:#c8102e;color:#fff;z-index:5}
+#fs:focus{outline:.6vh solid #ffd400;outline-offset:.4vh}
+#banner{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#c8102e;color:#fff;font-size:10vh;font-weight:900;padding:2vh 5vh;border-radius:2vh;display:none}
+</style>
+</head>
+<body>
+<div id="top"><h1>Guess the Christmas Song!</h1><span id="status">Connecting…</span><div id="timer">–</div></div>
+<div id="stage"><canvas id="cv"></canvas><div id="banner">Time's up!</div></div>
+<button id="fs" autofocus>Press OK for Full Screen</button>
+<script src="https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js"></script>
+<script>
+(function () {
+  var cv = document.getElementById("cv"), ctx = cv.getContext("2d"), stage = document.getElementById("stage");
+  var strokes = [], byId = {}, asp = 1.6;
+
+  function layout() {
+    var W = stage.clientWidth, H = stage.clientHeight, w = W, h = W / asp;
+    if (h > H) { h = H; w = H * asp; }
+    var d = window.devicePixelRatio || 1;
+    cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.style.left = (W - w) / 2 + "px"; cv.style.top = (H - h) / 2 + "px";
+    cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+    redraw();
+  }
+  function seg(s, from) {
+    var W = cv.width, H = cv.height, p = s.pts;
+    ctx.strokeStyle = s.c; ctx.fillStyle = s.c; ctx.lineWidth = s.w * W;
+    ctx.lineCap = "round"; ctx.lineJoin = "round";
+    if (p.length === 2) { ctx.beginPath(); ctx.arc(p[0] * W, p[1] * H, s.w * W / 2, 0, 7); ctx.fill(); return; }
+    var i = Math.max(0, from - 2);
+    ctx.beginPath(); ctx.moveTo(p[i] * W, p[i + 1] * H);
+    for (i += 2; i < p.length; i += 2) ctx.lineTo(p[i] * W, p[i + 1] * H);
+    ctx.stroke();
+  }
+  function redraw() {
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    for (var i = 0; i < strokes.length; i++) seg(strokes[i], 0);
+  }
+  function setAspect(a) { if (a && Math.abs(a - asp) > 0.001) { asp = a; layout(); } }
+
+  function handle(e) {
+    if (e.t === "reset") { strokes = []; byId = {}; redraw(); }
+    else if (e.t === "clear") { strokes = []; byId = {}; setAspect(e.a); redraw(); }
+    else if (e.t === "a") setAspect(e.a);
+    else if (e.t === "s") {
+      setAspect(e.a);
+      var s = {c: e.c, w: e.w, pts: e.pts.slice()};
+      strokes.push(s); byId[e.id] = s; seg(s, 0);
+    } else if (e.t === "p") {
+      var s2 = byId[e.id]; if (!s2) return;
+      var n = s2.pts.length;
+      for (var k = 0; k < e.pts.length; k++) s2.pts.push(e.pts[k]);
+      seg(s2, n);
+    } else if (e.t === "u") { strokes.pop(); redraw(); }
+    else if (e.t === "timer") {
+      var t = document.getElementById("timer");
+      t.textContent = e.remaining;
+      t.className = e.up ? "up" : (e.remaining <= 10 ? "low" : "");
+      document.getElementById("banner").style.display = e.up ? "block" : "none";
+    }
+  }
+
+  function connect() {
+    var st = document.getElementById("status");
+    var room = (location.hash || "").replace("#", "").toLowerCase();
+    if (!/^[a-z]{6}$/.test(room)) { st.textContent = "Use the TV address shown in Songs & Settings on the iPad"; return; }
+    var topic = "xmasdrawgame/" + room;
+    var client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {reconnectPeriod: 2000, connectTimeout: 8000, clean: true});
+    client.on("connect", function () {
+      st.textContent = "";
+      client.subscribe(topic + "/d", {qos: 1}, function () { client.publish(topic + "/hello", "1"); });
+    });
+    client.on("close", function () { st.textContent = "Reconnecting…"; });
+    client.on("message", function (t, m) {
+      var a; try { a = JSON.parse(m.toString()); } catch (e) { return; }
+      for (var i = 0; i < a.length; i++) handle(a[i]);
+    });
+  }
+
+  var fs = document.getElementById("fs"), de = document.documentElement;
+  function isFull() { return document.fullscreenElement || document.webkitFullscreenElement; }
+  function goFull() {
+    try {
+      var r = de.requestFullscreen ? de.requestFullscreen() : de.webkitRequestFullscreen ? de.webkitRequestFullscreen() : null;
+      if (r && r.catch) r.catch(function () {});
+    } catch (e) {}
+  }
+  function syncFs() { fs.style.display = isFull() ? "none" : "block"; if (!isFull()) fs.focus(); setTimeout(layout, 300); }
+  fs.addEventListener("click", goFull);
+  document.addEventListener("keydown", function (e) { if ((e.keyCode === 13 || e.keyCode === 32) && !isFull()) goFull(); });
+  document.addEventListener("fullscreenchange", syncFs);
+  document.addEventListener("webkitfullscreenchange", syncFs);
+  fs.focus();
+
+  window.addEventListener("resize", layout);
+  layout();
+  connect();
+})();
+</script>
+</body>
+</html>
